@@ -1,6 +1,8 @@
 import cv2
 import numpy as np
-from rembg import remove
+from rembg import new_session, remove
+
+_session = new_session("bria-rmbg")
 
 
 def rescale_image(image, px=512, padding=0):
@@ -112,6 +114,7 @@ def segment(input_path, output_path):
         input = i.read()
         output = remove(
             input,
+            session=_session,
             alpha_matting=True,
             alpha_matting_erode_size=0,
             alpha_matting_foreground_threshold=30,
