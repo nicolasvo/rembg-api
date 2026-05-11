@@ -1,4 +1,4 @@
 Pillow
 opencv-python
 numpy
-git+https://github.com/nicolasvo/rembg.git
+rembg[cpu]==2.0.75

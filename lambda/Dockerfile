@@ -1,13 +1,19 @@
-FROM public.ecr.aws/lambda/python:3.10
+FROM public.ecr.aws/lambda/python:3.13
+
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+
+RUN dnf install -y mesa-libGL && dnf clean all
 
 COPY requirements.txt ${LAMBDA_TASK_ROOT}
-RUN yum install -y gcc git mesa-libGL
-RUN pip install -r requirements.txt
+RUN uv pip install --system --no-cache -r ${LAMBDA_TASK_ROOT}/requirements.txt
 
-# COPY app.py user.py sticker.py image.py dynamodb.py emojis.py ${LAMBDA_TASK_ROOT}
-COPY weights/u2net.onnx ${LAMBDA_TASK_ROOT}/.u2net/
+RUN mkdir -p ${LAMBDA_TASK_ROOT}/.u2net && \
+    curl -fsSL -o ${LAMBDA_TASK_ROOT}/.u2net/u2net.onnx \
+    https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx
 COPY lambda_function.py image.py ${LAMBDA_TASK_ROOT}
-ENV NUMBA_CACHE_DIR=/tmp
 
-# Set the CMD to your handler (could also be done as a parameter override outside of the Dockerfile)
+ENV NUMBA_CACHE_DIR=/tmp \
+    U2NET_HOME=/var/task/.u2net \
+    MODEL_CHECKSUM_DISABLED=1
+
 CMD [ "lambda_function.lambda_handler" ]

@@ -20,6 +20,14 @@ resource "aws_lambda_function_url" "rembg" {
   authorization_type = "NONE"
 }
 
+resource "aws_lambda_permission" "rembg_url" {
+  statement_id           = "FunctionURLAllowPublicAccess"
+  action                 = "lambda:InvokeFunctionUrl"
+  function_name          = aws_lambda_function.rembg.function_name
+  principal              = "*"
+  function_url_auth_type = "NONE"
+}
+
 data "aws_iam_policy_document" "lambda" {
   statement {
     actions = ["sts:AssumeRole"]
