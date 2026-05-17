@@ -8,3 +8,5 @@ Pipfile.lock
 *.tfvars
 *.terraform*
 .DS_Store
+.env
+.modal.toml
