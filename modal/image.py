@@ -38,24 +38,34 @@ def add_outline(image, stroke_size, outline_color):
     if image.shape[-1] != 4:
         raise ValueError("Input image must have an alpha channel (4 channels).")
 
-    outlined_image = image.copy().astype(np.float32)
-    binary = (image[:, :, 3] > 0).astype(np.uint8)
+    outlined_image = image.copy()
+    binary = (image[:, :, 3] > 127).astype(np.uint8)
 
-    # round off staircase aliasing in the silhouette before deriving the outline
-    smoothed = cv2.GaussianBlur(binary * 255, (9, 9), 0)
-    smoothed = (smoothed > 127).astype(np.uint8)
+    # round off staircase aliasing with morph open+close (no blur, crisp boundary)
+    smooth_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
+    binary = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, smooth_kernel)
+    binary = cv2.morphologyEx(binary, cv2.MORPH_OPEN, smooth_kernel)
 
     kernel_size = max(int(stroke_size * 0.2) * 2 + 1, 1)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kernel_size, kernel_size))
-    outline_hard = smoothed - cv2.erode(smoothed, kernel)
+    dilated = cv2.dilate(binary, kernel)
+    raw_outline = dilated - binary
 
-    # soft alpha for the outline so color transitions are anti-aliased
-    outline = cv2.GaussianBlur(outline_hard.astype(np.float32), (5, 5), 0)
-    outline = np.clip(outline, 0.0, 1.0)[:, :, np.newaxis]
+    # drop outline pixels that bridge gaps narrower than the dilation kernel
+    # (dilation accidentally connecting nearby silhouette parts into a clump)
+    bg = (1 - binary).astype(np.uint8)
+    wide_bg = cv2.morphologyEx(bg, cv2.MORPH_OPEN, kernel)
+    outline = raw_outline * wide_bg
 
-    color = np.array(outline_color, dtype=np.float32)
-    outlined_image = outlined_image * (1.0 - outline) + color * outline
-    return np.clip(outlined_image, 0, 255).astype(np.uint8)
+    # alpha = subject union legitimate outer ring (no bridges)
+    final_alpha = np.maximum(binary, outline)
+    outlined_image[:, :, 3] = final_alpha * 255
+
+    for c in range(4):
+        outlined_image[:, :, c] = np.where(
+            outline == 1, outline_color[c], outlined_image[:, :, c]
+        )
+    return outlined_image
 
 
 def extract_bounding_box(image, bbox):
@@ -98,7 +108,7 @@ def segment(input_path, output_path, session):
     mask = image[:, :, 3] != 0
     bbox = get_bbox_from_mask(mask)
     image = extract_bounding_box(image, bbox)
-    image = rescale_image(image, padding=13)
-    image = add_outline(image, 40, (255, 255, 255, 255))
+    image = rescale_image(image, padding=30)
+    image = add_outline(image, 50, (255, 255, 255, 255))
     image = rescale_image(image, padding=0)
     cv2.imwrite(output_path, image)
