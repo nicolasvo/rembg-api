@@ -38,23 +38,24 @@ def add_outline(image, stroke_size, outline_color):
     if image.shape[-1] != 4:
         raise ValueError("Input image must have an alpha channel (4 channels).")
 
-    outlined_image = image.copy()
-    mask = (image[:, :, 3] == 0).astype(np.uint8)
-    kernel_size = int(stroke_size * 0.2) * 2 + 1
-    if kernel_size < 1:
-        kernel_size = 1
-    kernel = np.ones((kernel_size, kernel_size), np.uint8)
-    outline = cv2.erode(mask, kernel, iterations=1)
-    outline = mask - outline
-    outline = cv2.GaussianBlur(
-        outline.astype(np.float32), (kernel_size, kernel_size), 0
-    )
-    _, outline = cv2.threshold(outline, 0.5, 1, cv2.THRESH_BINARY)
-    for c in range(4):
-        outlined_image[:, :, c] = (
-            outlined_image[:, :, c] * (1 - outline) + outline_color[c] * outline
-        )
-    return outlined_image
+    outlined_image = image.copy().astype(np.float32)
+    binary = (image[:, :, 3] > 0).astype(np.uint8)
+
+    # round off staircase aliasing in the silhouette before deriving the outline
+    smoothed = cv2.GaussianBlur(binary * 255, (9, 9), 0)
+    smoothed = (smoothed > 127).astype(np.uint8)
+
+    kernel_size = max(int(stroke_size * 0.2) * 2 + 1, 1)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kernel_size, kernel_size))
+    outline_hard = smoothed - cv2.erode(smoothed, kernel)
+
+    # soft alpha for the outline so color transitions are anti-aliased
+    outline = cv2.GaussianBlur(outline_hard.astype(np.float32), (5, 5), 0)
+    outline = np.clip(outline, 0.0, 1.0)[:, :, np.newaxis]
+
+    color = np.array(outline_color, dtype=np.float32)
+    outlined_image = outlined_image * (1.0 - outline) + color * outline
+    return np.clip(outlined_image, 0, 255).astype(np.uint8)
 
 
 def extract_bounding_box(image, bbox):
@@ -87,6 +88,13 @@ def segment(input_path, output_path, session):
     output = remove(input_bytes, session=session)
     image_array = np.frombuffer(output, dtype=np.uint8)
     image = cv2.imdecode(image_array, cv2.IMREAD_UNCHANGED)
+
+    alpha = image[:, :, 3]
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    alpha = cv2.morphologyEx(alpha, cv2.MORPH_CLOSE, kernel)
+    alpha = cv2.morphologyEx(alpha, cv2.MORPH_OPEN, kernel)
+    image[:, :, 3] = alpha
+
     mask = image[:, :, 3] != 0
     bbox = get_bbox_from_mask(mask)
     image = extract_bounding_box(image, bbox)
